@@ -10,14 +10,16 @@ const escapeXml = (str = '') =>
   }[c]));
 
 export default async function handler(req, res) {
-  const { id, mode = 'regular' } = req.query;
+  const { id, mode = 'regular', limit = '5' } = req.query;
 
   if (!id) {
     return res.status(400).send('Parameter ?id=CHANNEL_ID wajib diisi.');
   }
 
-  // mode=regular (default) -> UULF (hanya video reguler, tanpa Shorts/Live)
-  // mode=all               -> channel_id asli (semua video)
+  // Batas bawaan 5, minimal 1, dan dikunci maksimal 5 item per pemanggilan
+  const parsedLimit = parseInt(limit, 10);
+  const maxItems = Math.min(Math.max(Number.isNaN(parsedLimit) ? 5 : parsedLimit, 1), 5);
+
   const ytUrl =
     mode === 'all'
       ? `https://www.youtube.com/feeds/videos.xml?channel_id=${id}`
@@ -33,9 +35,13 @@ export default async function handler(req, res) {
     const parser = new XMLParser({ ignoreAttributes: false });
     const data = parser.parse(xmlText);
     const feed = data.feed;
-    const entries = Array.isArray(feed.entry)
+
+    const allEntries = Array.isArray(feed.entry)
       ? feed.entry
       : [feed.entry].filter(Boolean);
+
+    // Ambil maksimal 5 item terbaru
+    const entries = allEntries.slice(0, maxItems);
 
     const itemsXml = entries
       .map((entry) => {
@@ -73,7 +79,6 @@ export default async function handler(req, res) {
   </channel>
 </rss>`;
 
-    // Cache 15 menit di Vercel Edge agar cepat dan hemat kuota
     res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
     res.setHeader('Cache-Control', 's-maxage=900, stale-while-revalidate=600');
     return res.status(200).send(rssOutput);
